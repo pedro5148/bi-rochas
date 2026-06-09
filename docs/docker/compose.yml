@@ -1,0 +1,92 @@
+x-airflow-volumes: &airflow-volumes
+  - ../../dags:/opt/airflow/dags
+  - ../../etl:/opt/airflow/etl
+  - ../../src:/opt/airflow/src
+  - ./.env:/opt/airflow/.env
+
+name: bi-rochas
+services:
+  mongo-staging:
+    image: mongo:6.0
+    container_name: rochas_mongo_staging
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${USER_DB}
+      - MONGO_INITDB_ROOT_PASSWORD=${PWD_DB}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express
+    restart: always
+    ports:
+      - "8081:8081"
+    environment:
+      - ME_CONFIG_MONGODB_ADMINUSERNAME=${USER_DB}
+      - ME_CONFIG_MONGODB_ADMINPASSWORD=${PWD_DB}
+      - ME_CONFIG_MONGODB_SERVER=rochas_mongo_staging
+      - ME_CONFIG_BASICAUTH_USERNAME=${USER_ME}
+      - ME_CONFIG_BASICAUTH_PASSWORD=${PWD_ME}
+
+  airflow-webserver:
+    image: apache/airflow:2.8.1-python3.10
+    container_name: rochas_airflow_web
+    networks:
+      - nw_pgadmin
+    # depends_on:
+    #   - postgres-airflow
+    environment:
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://postgres:postgre@dbpostgres/airflow
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - _PIP_ADDITIONAL_REQUIREMENTS=pandas duckdb pymongo psycopg2-binary python-dotenv sqlalchemy
+      - AIRFLOW__WEBSERVER__SECRET_KEY=chave_mestre_rochas_dw_2026
+    volumes: *airflow-volumes
+    ports:
+      - "8080:8080"
+    command: webserver
+    restart: unless-stopped
+
+  airflow-scheduler:
+    image: apache/airflow:2.8.1-python3.10
+    container_name: rochas_airflow_scheduler
+    networks:
+      - nw_pgadmin
+    # depends_on:
+    #   - postgres-airflow
+    environment:
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://postgres:postgre@dbpostgres/airflow
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - _PIP_ADDITIONAL_REQUIREMENTS=pandas duckdb pymongo psycopg2-binary python-dotenv sqlalchemy
+      - AIRFLOW__WEBSERVER__SECRET_KEY=chave_mestre_rochas_dw_2026
+    volumes: *airflow-volumes
+    command: scheduler
+    restart: unless-stopped
+
+  airflow-init:
+    image: apache/airflow:2.8.1-python3.10
+    container_name: rochas_airflow_init
+    networks:
+      - nw_pgadmin
+    # depends_on:
+    #   - postgres-airflow
+    environment:
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://postgres:postgre@dbpostgres/airflow
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - _AIRFLOW_DB_MIGRATE=true
+      - _AIRFLOW_WWW_USER_CREATE=true
+      - _AIRFLOW_WWW_USER_USERNAME=admin
+      - _AIRFLOW_WWW_USER_PASSWORD=admin
+      - AIRFLOW__WEBSERVER__SECRET_KEY=chave_mestre_rochas_dw_2026
+    command: version
+
+volumes:
+  mongo_data:
+
+networks:
+  nw_pgadmin:
+    external: true
